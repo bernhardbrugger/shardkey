@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/core.test.mjs tests/csp.test.mjs",
+    "test": "node --test tests/core.test.mjs tests/csp.test.mjs tests/note.test.mjs",
     "test:e2e": "node --test --test-concurrency=1 tests/e2e.test.mjs",
     "test:all": "node --test --test-concurrency=1 tests/",
     "seal": "node scripts/sync.mjs",

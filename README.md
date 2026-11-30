@@ -5,6 +5,8 @@
 [![test and deploy](https://github.com/bernhardbrugger/shardkey/actions/workflows/ci.yml/badge.svg)](https://github.com/bernhardbrugger/shardkey/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-c9f53a.svg)](LICENSE)
 
+📐 **[How it works, as a computational note with live figures](https://bernhardbrugger.github.io/shardkey/note/)**
+
 **▶ Live demo: <https://bernhardbrugger.github.io/shardkey/>** (for real secrets, download the page and use it offline - see [Security notes](#security-notes-and-limits))
 
 <!-- Demo GIF placeholder: record a short screen capture to docs/demo.gif, then uncomment the next line. -->
