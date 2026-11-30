@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>shardkey</title>
+  <meta name="description" content="shardkey splits a secret into k-of-n QR-code shares with Shamir's secret sharing over GF(2^8). This note explains the method with figures that run the shipped code.">
+  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='white' width='32' height='32'/%3E%3Cpath d='M6 26 V6 H10 V22 H22 V26 Z' fill='black'/%3E%3C/svg%3E">
+</head>
+<body>
+  <article class="paper">
+    <header class="running">
+      <span>shardkey</span>
+      <span>a computational note</span>
+    </header>
+
+    <header class="titleblock">
+      <h1>shardkey</h1>
+      <p class="subtitle">A secret becomes the value at zero of a random polynomial over GF(2<sup>8</sup>); any <i>k</i> of its <i>n</i> points restore it, fewer reveal nothing</p>
+      <p class="meta">Public note. The secret byte and the text in the figures are fictional and were written for this page.</p>
+    </header>
+
+    <section class="abstract" id="abstract">
+      <h2>Abstract</h2>
+      <p>A password or recovery seed kept in one place is lost with that place, and readable by whoever finds it. shardkey, a single offline HTML file, cuts such a secret into <i>n</i> shares printed as QR codes so that any <i>k</i> of them restore it and any <i>k</i>&nbsp;&minus;&nbsp;1 carry no information about it. It implements Shamir&rsquo;s secret sharing byte by byte in the finite field GF(2<sup>8</sup>), wraps each share in a checksummed Base32 text, verifies the result with a hash that is itself shared, and switches to AES-256-GCM when a share would no longer fit a readable QR code. The figures on this page run the shipped core unchanged: a split and a recovery, the count that makes <i>k</i>&nbsp;&minus;&nbsp;1 shares useless, the size rule for QR codes, and the error cases of a recovery. The note does not cover the user interface, the QR encoder or the camera, and the project has not had a security audit.</p>
+      <p class="keywords"><span>Keywords.</span> Shamir&rsquo;s secret sharing, finite fields, Lagrange interpolation, QR codes, offline tools.</p>
+    </section>
+
+    <p class="contents"><span class="label">Contents.</span>
+      <a href="#s1">1 The threshold problem</a>
+      <a href="#s2">2 Polynomials over GF(2<sup>8</sup>)</a>
+      <a href="#s3">3 Why <i>k</i>&nbsp;&minus;&nbsp;1 shares say nothing</a>
+      <a href="#s4">4 From bytes to QR codes</a>
+      <a href="#s5">5 Checking what comes back</a>
+      <a href="#install">6 Running it</a>
+    </p>
+
+    <section id="s1">
+      <h2 class="section"><span class="no">1</span>The threshold problem</h2>
+      <p>Let <i>s</i> be a secret of <i>d</i> bytes. The owner wants <i>n</i> pieces, called shares, with two properties: any <i>k</i> of them determine <i>s</i> exactly, and any set of at most <i>k</i>&nbsp;&minus;&nbsp;1 is statistically independent of <i>s</i>. shardkey allows 2&nbsp;&le;&nbsp;<i>k</i>&nbsp;&le;&nbsp;<i>n</i>&nbsp;&le;&nbsp;16. A typical choice is <i>k</i>&nbsp;=&nbsp;3, <i>n</i>&nbsp;=&nbsp;5: five cards in five places, so that two may be lost and two holders together still learn nothing.</p>
+      <p>Encryption alone does not achieve this, because the key becomes the new single point of failure. The construction by Shamir (1979) does, and it needs no assumption about an attacker&rsquo;s computing power. shardkey applies it to each byte of the secret separately; the whole procedure is summarised in Algorithm 1 and explained in the following sections.</p>
+      <div class="algorithm">
+        <div class="alghead"><span>Algorithm 1</span> split and recover</div>
+        <ol>
+          <li>Pack the payload: a type byte, the data and an 8-byte SHA-256 prefix of both, Equation (7).</li>
+          <li>For every payload byte draw <i>c</i><sub>1</sub>, &hellip;, <i>c</i><sub><i>k</i>&minus;1</sub> with <code>crypto.getRandomValues</code> and evaluate (1) at <i>x</i>&nbsp;=&nbsp;1, &hellip;, <i>n</i>, using the field operations (2).</li>
+          <li>Prefix a 9-byte header, append a CRC-32, encode as Base32 behind <code>SHK1-</code>. If the text is longer than <i>M</i>, share an AES key instead, Equations (5) and (6).</li>
+          <li>To recover, parse each share and check its CRC; reject mixed sets and conflicting indices.</li>
+          <li>Take the first <i>k</i> shares by index, compute <i>s</i> with (3), and accept it only if the hash test (7) holds.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="s2">
+      <h2 class="section"><span class="no">2</span>Polynomials over GF(2<sup>8</sup>)</h2>
+      <p>For one byte <i>s</i> of the payload, shardkey draws <i>k</i>&nbsp;&minus;&nbsp;1 uniformly random bytes <i>c</i><sub>1</sub>, &hellip;, <i>c</i><sub><i>k</i>&minus;1</sub> and forms the polynomial</p>
+      <div class="equation">
+        <div class="body" id="tex-1"></div>
+        <div class="eqno">(1)</div>
+      </div>
+      <p class="noindent">Its value at zero is the secret byte, and share <i>i</i> is its value at <i>x</i>&nbsp;=&nbsp;<i>i</i>. The index 0 is never handed out. A share is therefore exactly as long as the payload.</p>
+      <p>All arithmetic in (1) is done in the field GF(2<sup>8</sup>) of 256 elements, so that every result is again one byte and nothing is lost to rounding. Its elements are bytes read as polynomials over {0,&nbsp;1}, reduced modulo the AES polynomial 0x11B. With exponent and logarithm tables <i>E</i> and &Lambda; built from the generator 3,</p>
+      <div class="equation">
+        <div class="body" id="tex-2"></div>
+        <div class="eqno">(2)</div>
+      </div>
+      <p class="noindent">Addition and subtraction are the same operation, exclusive or. Multiplication and inversion are table look-ups. The code doubles <i>E</i> to 510 entries so that the sum of two logarithms needs no reduction modulo 255.</p>
+      <p>Given a set <i>S</i> of <i>k</i> shares (<i>x</i><sub><i>i</i></sub>, <i>y</i><sub><i>i</i></sub>), the polynomial is fixed, and Lagrange interpolation evaluated at zero gives the secret directly:</p>
+      <div class="equation">
+        <div class="body" id="tex-3"></div>
+        <div class="eqno">(3)</div>
+      </div>
+      <p class="noindent">Each share is multiplied by a weight &#8467;<sub><i>i</i></sub>(0) that depends only on the indices, and the products are combined by exclusive or. The minus sign of the textbook formula becomes &oplus; in GF(2<sup>8</sup>). Figure 1 runs (1) and (3) on a single byte.</p>
+      <figure>
+        <svg id="fig1" class="plot" viewBox="0 0 660 296" role="img" aria-label="Five shares of one secret byte and the byte recovered at x = 0 from three of them"></svg>
+        <noscript><p class="protocol">The figure shows the five shares (1, 232), (2, 118), (3, 205), (4, 34), (5, 153) of the byte 83 and its recovery at x = 0 from any three of them.</p></noscript>
+        <ul class="legend">
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.6" fill="#000"></circle></svg> share collected</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.2" fill="#fff" stroke="#000" stroke-width="1.1"></circle></svg> share not collected</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,2 14,8 8,14 2,8" fill="#000"></polygon></svg> recovered secret <i>s</i> = <i>f</i>(0)</li>
+        </ul>
+        <p class="protocol" id="protocol1" aria-live="polite"></p>
+        <p class="chips" id="chips1">Collect shares by hand:
+          <button type="button" data-x="1">x = 1</button><button type="button" data-x="2">x = 2</button><button type="button" data-x="3">x = 3</button><button type="button" data-x="4">x = 4</button><button type="button" data-x="5">x = 5</button>
+        </p>
+        <p class="controls"><button type="button" id="pause1">Pause</button><button type="button" id="reset1">Reset</button></p>
+        <figcaption><span class="label">Figure 1:</span> The byte <i>s</i>&nbsp;=&nbsp;83 (&ldquo;S&rdquo;) split with <i>k</i>&nbsp;=&nbsp;3, <i>n</i>&nbsp;=&nbsp;5 by Equation (1), with the coefficients <i>c</i><sub>1</sub>&nbsp;=&nbsp;0xA7, <i>c</i><sub>2</sub>&nbsp;=&nbsp;0x1C. The animation collects shares 1, 3 and 4; with the third, the diamond at <i>x</i>&nbsp;=&nbsp;0 is computed by the shipped <code>shamirCombine</code>, which is Equation (3). The points do not lie on a smooth curve, because the curve lives in GF(2<sup>8</sup>), not in the real plane. Click the buttons to pick any subset; every three shares give 83. As in the app, only the first <i>k</i> shares by index are used when more are present.</figcaption>
+      </figure>
+    </section>
+
+    <section id="s3">
+      <h2 class="section"><span class="no">3</span>Why <i>k</i>&nbsp;&minus;&nbsp;1 shares say nothing</h2>
+      <p>Suppose an attacker holds a set <i>S</i> of <i>k</i>&nbsp;&minus;&nbsp;1 shares and guesses a candidate <i>s</i>&prime;. Together with the point (0,&nbsp;<i>s</i>&prime;) the attacker has <i>k</i> points, and a polynomial of degree below <i>k</i> through <i>k</i> points with distinct <i>x</i> exists and is unique, in GF(2<sup>8</sup>) as over the reals:</p>
+      <div class="equation">
+        <div class="body" id="tex-4"></div>
+        <div class="eqno">(4)</div>
+      </div>
+      <p class="noindent">Every candidate is explained by exactly one choice of coefficients, and all choices are equally likely because the coefficients are uniform. The posterior over <i>s</i> equals the prior, whatever computing power the attacker has.</p>
+      <p>Figure 2 makes the count visible for the two shares (1,&nbsp;232) and (3,&nbsp;205) of Figure 1. For each of the 256 candidates it builds the unique polynomial and reads off the value that share 4 would have to take. The 256 dots form a permutation: each candidate predicts a different share 4, so seeing shares 1 and 3 rules out none of them.</p>
+      <figure>
+        <svg id="fig2" class="plot" viewBox="0 0 660 306" role="img" aria-label="For each of 256 candidate secrets, the value of share 4 consistent with shares 1 and 3"></svg>
+        <noscript><p class="protocol">The figure plots, for each of the 256 candidate secrets, the one value of share 4 that is consistent with shares 1 and 3; all 256 values are distinct.</p></noscript>
+        <ul class="legend">
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.4" fill="#000"></circle></svg> one candidate <i>s</i>&prime; and its <i>f</i>(4)</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.4" y="3.4" width="9.2" height="9.2" fill="#000"></rect></svg> selected candidate</li>
+        </ul>
+        <p class="protocol" id="protocol2" aria-live="polite"></p>
+        <p class="controls"><label><i>s</i>&prime; <input id="cand" type="range" min="0" max="255" step="1" value="83" aria-label="candidate secret"> <output id="cand-out">83</output></label></p>
+        <figcaption><span class="label">Figure 2:</span> Equation (4) for <i>k</i>&nbsp;=&nbsp;3 and the shares 1 and 3 of Figure 1. Each dot is a candidate secret <i>s</i>&prime; with the value <i>f</i>(4) that the polynomial through (0,&nbsp;<i>s</i>&prime;), (1,&nbsp;232), (3,&nbsp;205) takes at 4. The slider selects one candidate; the protocol line confirms with the shipped <code>shamirCombine</code> that shares 1, 3 and this predicted share 4 indeed recombine to <i>s</i>&prime;. Watch for any column or row with two dots: there is none.</figcaption>
+      </figure>
+      <div class="remark">
+        <p><span class="env">Remark.</span> The guarantee covers the shared bytes only. A share also shows its set id, <i>k</i>, <i>n</i>, its index and, in direct mode, the length of the secret. The label printed on a card is plain text and is not part of the share.</p>
+      </div>
+    </section>
+
+    <section id="s4">
+      <h2 class="section"><span class="no">4</span>From bytes to QR codes</h2>
+      <p>A share text <i>T</i> is <code>SHK1-</code> followed by the Base32 encoding (RFC 4648, no padding) of a binary body. Upper-case Base32 fits the alphanumeric mode of QR codes and has no look-alike characters. The body layout is given in Table 1.</p>
+      <table>
+        <caption><span class="label">Table 1:</span> Binary layout of a share, version 1.</caption>
+        <thead><tr><th class="num">offset</th><th class="num">bytes</th><th>field</th></tr></thead>
+        <tbody>
+          <tr><td class="num">0</td><td class="num">1</td><td>flags: bit 0 the payload is an AES key, bit 1 the ciphertext is embedded</td></tr>
+          <tr><td class="num">1</td><td class="num">6</td><td>set id, random, equal in all shares of one split</td></tr>
+          <tr><td class="num">7</td><td class="num">1</td><td>((<i>k</i>&nbsp;&minus;&nbsp;1)&nbsp;&laquo;&nbsp;4) | (<i>n</i>&nbsp;&minus;&nbsp;1)</td></tr>
+          <tr><td class="num">8</td><td class="num">1</td><td>share index <i>x</i>, 1 to <i>n</i></td></tr>
+          <tr><td class="num">9</td><td class="num"><i>L</i></td><td>Shamir share bytes</td></tr>
+          <tr><td class="num">9&nbsp;+&nbsp;<i>L</i></td><td class="num">|<i>C</i>|</td><td>AES with embedded ciphertext only: IV, ciphertext, GCM tag</td></tr>
+          <tr><td class="num">end&nbsp;&minus;&nbsp;4</td><td class="num">4</td><td>CRC-32 of everything before it, big endian</td></tr>
+        </tbody>
+      </table>
+      <p>Base32 spends 8 characters on 5 bytes, so the text length follows from the body size alone. For a text secret of <i>d</i> bytes,</p>
+      <div class="equation">
+        <div class="body" id="tex-5"></div>
+        <div class="eqno">(5)</div>
+      </div>
+      <p class="noindent">In direct mode the share length grows with the secret. In AES mode the shared part is a fixed 40 bytes, a 256-bit key and its 8-byte hash, and the ciphertext <i>C</i> either travels inside every share or not at all. Neither <i>k</i> nor <i>n</i> appears in (5).</p>
+      <p>A QR code with up to <i>M</i>&nbsp;=&nbsp;700 characters (about version 17 at error correction M) is still easy to scan from paper. <code>split()</code> picks the mode by</p>
+      <div class="equation">
+        <div class="body" id="tex-6"></div>
+        <div class="eqno">(6)</div>
+      </div>
+      <p class="noindent">The direct share is always shorter than the embedded AES share, so in automatic mode the middle case never fires; it is reached only when AES is forced. Past the limit, a share holds the key alone and the ciphertext is written to a <code>.shkc</code> file that is useless without <i>k</i> shares. Figure 3 evaluates (5) and (6) for every size up to 1000 bytes.</p>
+      <figure>
+        <svg id="fig3" class="plot" viewBox="0 0 660 294" role="img" aria-label="Share length against secret size, with the switch from direct to AES mode"></svg>
+        <noscript><p class="protocol">With M = 700, text up to 412 bytes is shared directly; from 413 bytes on each share holds only an AES key and is 90 characters long.</p></noscript>
+        <ul class="legend">
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><line x1="0" y1="8" x2="16" y2="8" stroke="#000" stroke-width="2.4"></line></svg> length produced by <code>split()</code></li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><line x1="0" y1="8" x2="16" y2="8" stroke="#9a9a9a" stroke-width="1.2"></line></svg> direct share, (5)</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><line x1="0" y1="8" x2="16" y2="8" stroke="#9a9a9a" stroke-width="1.2" stroke-dasharray="2 3"></line></svg> AES share, ciphertext embedded</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><line x1="0" y1="8" x2="16" y2="8" stroke="#000" stroke-width="1.1" stroke-dasharray="3 2.5"></line></svg> QR limit <i>M</i></li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,2.5 14,13 2,13" fill="#000"></polygon></svg> switch to AES</li>
+        </ul>
+        <p class="protocol" id="protocol3" aria-live="polite"></p>
+        <p class="controls"><label><i>M</i> <input id="maxc" type="range" min="200" max="1600" step="10" value="700" aria-label="QR character limit M"> <output id="maxc-out">700</output></label></p>
+        <figcaption><span class="label">Figure 3:</span> Characters per share against the size of a text secret, Equations (5) and (6). The thick line is what <code>split()</code> returns in automatic mode; it drops at the switch to AES because the share then carries only the key. The slider changes <i>M</i>, the <code>maxChars</code> option of <code>split()</code>; the app always uses 700, which places the switch at 413 bytes.</figcaption>
+      </figure>
+    </section>
+
+    <section id="s5">
+      <h2 class="section"><span class="no">5</span>Checking what comes back</h2>
+      <p>Interpolation (3) always returns some bytes, even from damaged or mismatched shares. shardkey therefore checks twice. Outside the secret, each share carries a CRC-32 that catches typing and scanning errors before any arithmetic. Inside the secret, the payload <i>p</i> ends with the first 8 bytes of SHA-256 of what precedes it, and these bytes are shared like the rest. Writing <i>p&#770;</i> for the recovered payload,</p>
+      <div class="equation">
+        <div class="body" id="tex-7"></div>
+        <div class="eqno">(7)</div>
+      </div>
+      <p class="noindent">The CRC only proves that a share was copied correctly. The hash proves that the result is the secret that was split. Because the hash lies below the threshold too, it reveals nothing to fewer than <i>k</i> holders.</p>
+      <p>Figure 4 runs the shipped <code>parseShare</code> and <code>recover</code> on four shares of a fictional text (<i>k</i>&nbsp;=&nbsp;3, <i>n</i>&nbsp;=&nbsp;4) and on deliberately broken inputs.</p>
+      <figure>
+        <svg id="fig4" class="plot" viewBox="0 0 660 92" role="img" aria-label="The shares handed to recover in the selected case"></svg>
+        <noscript><p class="protocol">The figure recovers a fictional text from three of four shares and shows the error codes for too few shares, a typo, a share from another set and a forged share.</p></noscript>
+        <ul class="legend">
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="3" width="14" height="10" fill="#000"></rect></svg> share given</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><defs><pattern id="kh" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="#000" stroke-width="1.2"></line></pattern></defs><rect x="1" y="3" width="14" height="10" fill="url(#kh)" stroke="#000" stroke-width="0.8"></rect></svg> share given, altered</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="3.5" width="13" height="9" fill="#fff" stroke="#aaa" stroke-width="0.8"></rect></svg> not given</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,2.5 14,13 2,13" fill="#000"></polygon></svg> rejected while parsing</li>
+        </ul>
+        <p class="chips" id="chips4"></p>
+        <pre class="verbatim" id="listing4"></pre>
+        <p class="protocol" id="protocol4" aria-live="polite"></p>
+        <figcaption><span class="label">Figure 4:</span> <code>recover()</code> on six inputs. Three intact shares return the text; two are refused as &ldquo;2 of 3&rdquo;. A changed character fails the CRC; a share from a second split of the same text fails on its set id. The last case alters one share byte and recomputes the CRC, as a dishonest holder could: the share parses, interpolation (3) runs, and only the hash test (7) refuses the result. It cannot tell which holder cheated; this is plain Shamir, not verifiable secret sharing. The text and all shares are fictional demonstration data.</figcaption>
+      </figure>
+    </section>
+
+    <section id="install">
+      <h2 class="section"><span class="no">6</span>Running it</h2>
+      <p>The product is the single file <code>index.html</code>; there is nothing to build or install. Download it from the live demo or the repository and open it from disk in any current browser. A Content-Security-Policy with <code>connect-src 'none'</code> makes the browser refuse every network request. The tests need Node 20 or later.</p>
+      <pre class="verbatim" id="command">git clone https://github.com/bernhardbrugger/shardkey
+cd shardkey
+xdg-open index.html     # or: open index.html (macOS), start index.html (Windows)
+npm install &amp;&amp; npm test   # GF(256), every k-subset, chi-square, share format, CSP</pre>
+      <p class="controls"><button type="button" id="copy">Copy the commands</button></p>
+      <div class="remark">
+        <p><span class="env">Remark.</span> Use the downloaded file for real secrets, on a machine you trust: malware, browser extensions, clipboard managers and printer memory see a secret while it is typed or restored, and JavaScript cannot wipe memory reliably. Keep shares apart, since <i>k</i> shares in one drawer are one secret in one drawer. In AES mode the key is protected as in Section 3, but the <code>.shkc</code> file is only as strong as AES-256-GCM. shardkey has not had a professional security audit; its core is about 350 lines so that yours is short.</p>
+      </div>
+      <p class="noindent">The source, the share format and the security notes are at <a href="https://github.com/bernhardbrugger/shardkey">github.com/bernhardbrugger/shardkey</a>. The app itself runs at <a href="https://bernhardbrugger.github.io/shardkey/">bernhardbrugger.github.io/shardkey</a>.</p>
+    </section>
+
+    <footer>
+      <p>The figures do not use a port: <span class="math">site.js</span> contains the <span class="math">shk-core</span> block of <span class="math">index.html</span> byte for byte, and the test suite fails if the two differ. Figures 1 and 2 add a Horner evaluation and a Lagrange evaluation at arbitrary <i>x</i>, and Figure 3 adds the length formula (5); these helpers were checked against the shipped <span class="math">shamirSplit</span> and <span class="math">shamirCombine</span> on 2000 random polynomials (about 29&nbsp;000 values, all <i>k</i> and <i>n</i> from 2 to 16) and against <span class="math">split</span> on 600 random secrets of up to 1500 bytes with nine values of <i>M</i>, without a mismatch. The six cases of Figure 4 give the same results under Node as in the browser. Reference: A. Shamir, How to share a secret, Communications of the ACM 22(11), 1979. Displayed mathematics is set with KaTeX, under the MIT license in <span class="math">vendor/katex/LICENSE</span>. Latin Modern is used under the GUST Font License, in <span class="math">fonts/GUST-FONT-LICENSE.txt</span>.</p>
+    </footer>
+  </article>
+  <script src="vendor/katex/katex.min.js"></script>
+  <script src="site.js"></script>
+</body>
+</html>
