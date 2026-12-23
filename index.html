@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-spFnL42i4Xv7ENmktrYuu+fRHzXFtXlHixv3c3yOc1o=' 'sha256-jz39vPuVB32FT9GuXaK+CoQk8yah1mN1PKcB+EjAyPs=' 'sha256-OG1DiT2qrOnVUMFT0Z7Vz5BTeSC6EnNG0GqUMoiJqgc=' 'sha256-koTtjXDbBVkN9SnmTkgWPwgug/g+lO54//ZKrDQwtg8='; style-src 'sha256-RDhXm8zku319kfrDrtbTyDYfICUnHE4bZ7bIOAkkMxk='; img-src 'self' data: blob:; media-src blob:; connect-src 'none'; font-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-spFnL42i4Xv7ENmktrYuu+fRHzXFtXlHixv3c3yOc1o=' 'sha256-jz39vPuVB32FT9GuXaK+CoQk8yah1mN1PKcB+EjAyPs=' 'sha256-OG1DiT2qrOnVUMFT0Z7Vz5BTeSC6EnNG0GqUMoiJqgc=' 'sha256-53ClOsHdfxhWPFYzXoT2RoYM2YM80byCA8Y+rwF+55M='; style-src 'sha256-nqbZTwxOqDXAICcngxZORgYu3BH36h+hT3kjUMq6tfs='; img-src 'self' data: blob:; media-src blob:; connect-src 'none'; font-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -137,6 +137,7 @@ details > summary:hover { color: var(--ink); }
 .sc-qr svg { width: 100%; height: auto; display: block; }
 .sc-text { margin: 10px 0 0; font: .66rem/1.45 var(--mono); word-break: break-all; color: #2b2d34; user-select: all; }
 .sc-meta { margin: 10px 0 0; font-size: .68rem; line-height: 1.4; color: #5b5e66; }
+.sc-guide { display: none; }   /* restore instructions: printed sheet only */
 .sc-actions { display: flex; gap: 8px; margin-top: 12px; }
 .sc-actions .btn { background: #e6e2d6; color: var(--paper-ink); border-color: #cdc8b8; flex: 1; padding: 9px 8px; font-size: .72rem; }
 .sc-actions .btn:hover { border-color: var(--paper-ink); }
@@ -204,7 +205,7 @@ footer p { margin: 0 0 6px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
-/* ---------- print: one card per page, nothing else ---------- */
+/* ---------- print: one card per page with restore instructions, nothing else ---------- */
 @media print {
   @page { size: A4 portrait; margin: 12mm; }
   html, body { background: #fff !important; color: #000 !important; }
@@ -216,18 +217,24 @@ footer p { margin: 0 0 6px; }
   .cards { display: block; margin: 0; }
   .share-card {
     break-after: page; page-break-after: always; box-shadow: none; border: 1.5px solid #000; border-radius: 0;
-    background: #fff; color: #000; padding: 10mm 12mm; height: 272mm; display: flex; flex-direction: column; align-items: center; text-align: center;
+    background: #fff; color: #000; padding: 8mm 12mm; height: 272mm; display: flex; flex-direction: column; align-items: center; text-align: center;
   }
   .share-card:last-child { break-after: auto; page-break-after: auto; }
   .share-card::before { display: none; }
   .sc-top { width: 100%; justify-content: space-between; color: #000; font-size: 9pt; }
   .sc-top b { font-size: 16pt; }
-  .sc-label { font-size: 24pt; margin-top: 8mm; }
-  .sc-count { font-size: 14pt; margin: 3mm 0 6mm; }
+  .sc-label { font-size: 20pt; margin-top: 4mm; }
+  .sc-count { font-size: 14pt; margin: 3mm 0 3mm; }
   .sc-count b { background: none; color: #000; padding: 0; border: 1.5px solid #000; padding: 1mm 3mm; }
-  .sc-qr { width: 118mm; border: 0; }
-  .sc-text { font-size: 8.5pt; color: #000; margin-top: 8mm; text-align: left; width: 100%; }
-  .sc-meta { font-size: 10pt; color: #000; margin-top: auto; }
+  .sc-qr { width: 84mm; flex: none; border: 0; }
+  .sc-text { font-size: 9pt; color: #000; margin-top: 3mm; text-align: left; width: 100%; word-break: normal; }
+  .sc-meta { display: none; }   /* the guide says the same in full */
+  .sc-guide { display: block; width: 100%; margin-top: auto; padding-top: 3mm; border-top: .5pt solid #000; text-align: left; font-size: 9.5pt; line-height: 1.35; }
+  .sc-guide h4 { margin: 0 0 1mm; font: 600 13pt/1.2 var(--serif); }
+  .sc-guide p { margin: 0; }
+  .sc-guide ol { margin: 1.5mm 0; padding-left: 5mm; }
+  .sc-guide .sc-hand { display: flex; align-items: flex-end; gap: 2mm; margin-top: 6mm; }
+  .sc-guide .sc-hand::after { content: ""; flex: 1; border-bottom: .5pt solid #000; }
 }
 </style>
 </head>
@@ -13228,6 +13235,18 @@ const T = {
   cardShare: 'Share {x} of {n}', cardNeed: '{k} needed', cardSet: 'Set {id}',
   cardHow: 'To restore: open shardkey → “Restore” → scan this QR code or type the text. Keep the shares in separate places.',
   cardAes: 'This set additionally needs the ciphertext file (.shkc).',
+  guideTitle: 'How to restore the secret',
+  guideIntro: 'This sheet is one of {n} shares of a secret. It cannot restore anything on its own; any {k} different sheets of this set can.',
+  guideIntroFile: 'This sheet is one of {n} shares of a secret. It cannot restore anything on its own; any {k} different sheets of this set can, together with one file (step 2).',
+  guideCollect: 'Collect {k} of the {n} sheets. Every one must say “Set {id}” at the top right.',
+  guideFile: 'Find the file {file}. This set needs it: without that file the sheets are not enough.',
+  guideOpen: 'Open the shardkey page (index.html) in a web browser. Any saved copy works, also without internet. Source: github.com/bernhardbrugger/shardkey',
+  guideScan: 'Choose “Restore” and scan the QR code of each sheet. If a code does not scan, type the text below it: spaces and upper or lower case do not matter, and typing mistakes are detected.',
+  guidePick: 'When the page asks for the ciphertext file, choose {file}.',
+  guideDone: 'The secret appears once enough shares are in: press “Reveal”, or download it if it is a file.',
+  guideKeep: 'Created {date}. Keep this sheet away from the others: whoever holds {k} of them can restore the secret.',
+  guideKeepFile: 'Created {date}. Keep this sheet away from the others: whoever holds {k} of them and the file can restore the secret.',
+  guideWhere: 'A copy of the page is kept at:', guideWhereFile: 'The file and a copy of the page are kept at:',
   errEmpty: 'Please enter a secret.', errNoFile: 'Please choose a file.', errTooLarge: 'The file is too large (max. {max} MB).',
   errSplit: 'Splitting failed: {msg}',
   progNone: 'No share collected yet. Scan a QR code, upload an image or paste the text.',
@@ -13397,6 +13416,20 @@ function cardInfo(share) {
   };
 }
 
+/* Restore instructions for whoever finds the printed sheet, possibly years later and without knowing shardkey. */
+const ctName = (res) => `shardkey-${res.setId}.shkc`;
+function cardGuide() {
+  const { res, date } = S.out, sep = !!res.ciphertextFile;
+  const p = { k: res.k, n: res.n, id: setLabel(res.setId), file: ctName(res), date };
+  const box = el('section', 'sc-guide'), ol = el('ol');
+  const steps = sep ? ['guideCollect', 'guideFile', 'guideOpen', 'guideScan', 'guidePick', 'guideDone']
+    : ['guideCollect', 'guideOpen', 'guideScan', 'guideDone'];
+  for (const s of steps) ol.append(el('li', null, t(s, p)));
+  box.append(el('h4', null, t('guideTitle')), el('p', null, t(sep ? 'guideIntroFile' : 'guideIntro', p)), ol,
+    el('p', null, t(sep ? 'guideKeepFile' : 'guideKeep', p)), el('p', 'sc-hand', t(sep ? 'guideWhereFile' : 'guideWhere')));
+  return box;
+}
+
 function renderOutput() {
   const out = S.out;
   if (!out) { $('#split-output').hidden = true; return; }
@@ -13418,7 +13451,7 @@ function renderOutput() {
     if (i.label) card.append(el('h3', 'sc-label', i.label));
     const cnt = el('p', 'sc-count'); cnt.append(el('b', null, i.title), document.createTextNode(' · ' + i.need));
     const qr = el('div', 'sc-qr'); qr.innerHTML = qrSvg(share.text);          // markup is generated by us from numbers only
-    card.append(cnt, qr, el('p', 'sc-text', i.text), el('p', 'sc-meta', i.meta));
+    card.append(cnt, qr, el('p', 'sc-text', i.text), el('p', 'sc-meta', i.meta), cardGuide());
     const act = el('div', 'sc-actions no-print');
     const bc = el('button', 'btn', t('btnCopy')); bc.type = 'button'; bc.dataset.act = 'copy';
     const bp = el('button', 'btn', t('btnPng')); bp.type = 'button'; bp.dataset.act = 'png';
@@ -13807,7 +13840,7 @@ function init() {
   $('#btnClear').addEventListener('click', clearAll);
   $('#btnCt').addEventListener('click', () => {
     const { res } = S.out;
-    download(new Blob([res.ciphertextFile], { type: 'application/octet-stream' }), `shardkey-${res.setId}.shkc`);
+    download(new Blob([res.ciphertextFile], { type: 'application/octet-stream' }), ctName(res));
   });
   $('#cards').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-act]'); if (!b) return;

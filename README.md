@@ -19,7 +19,7 @@
 shardkey takes a password, a recovery seed, a note or a small file and cuts it into *n* **shares**
 using [Shamir's Secret Sharing](https://en.wikipedia.org/wiki/Shamir%27s_secret_sharing). Any *k* shares
 restore the secret exactly. **Fewer than *k* shares reveal nothing - not "very little", mathematically nothing.**
-Every share comes as a QR code plus text, and as a printable card (one per page).
+Every share comes as a QR code plus text, and as a printed sheet (one per page) that explains how to restore the secret.
 
 * **One file.** `index.html` contains all HTML, CSS and JavaScript. No build step, no CDN, no fonts, no analytics.
 * **Offline by construction.** A Content-Security-Policy (`connect-src 'none'`, no `unsafe-inline`, no `unsafe-eval`)
@@ -47,6 +47,18 @@ Every share comes as a QR code plus text, and as a printable card (one per page)
 3. **Restore:** open the page, switch to *Restore*, scan the QR codes with the camera, upload photos or screenshots of
    them, or paste the text. The counter shows "2 of 3 shares collected"; with the third share the secret appears
    (hidden until you click *Reveal*; files are offered as a download).
+
+### The printed sheet
+
+*Print* gives one A4 page per share: label, QR code, the share text in groups of five (for typing if the code no longer
+scans) and step-by-step instructions, so a holder who has never heard of shardkey can use it years later. The
+instructions name the set id, how many sheets are needed and where the page comes from; if the set has a `.shkc` file they
+name that file too. A blank line at the bottom is for noting by hand where a copy of the page (and the file) is kept.
+
+<img src="docs/screenshots/print.png" alt="Printed sheet: QR code, share text and four steps to restore the secret" width="420">
+
+The PNG export is the compact card with a one-line hint, without these instructions. The sheet is laid out for A4; on other
+paper, let the print dialog scale it to fit.
 
 ## How Shamir's Secret Sharing works (in plain words)
 

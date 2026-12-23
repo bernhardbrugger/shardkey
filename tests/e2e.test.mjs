@@ -261,7 +261,7 @@ test('camera scanning: a fake webcam shows the QR codes one after another', asyn
 });
 
 test('print view: one card per page (PDF) and print screenshot', async () => {
-  const { ctx, page } = await open({ viewport: { width: 794, height: 1123 }, deviceScaleFactor: 1 });
+  const { ctx, page } = await open({ ...PAPER, deviceScaleFactor: 1 });
   await split(page, { text: 'print me', label: 'Notfall-Passwort', n: 4, k: 2 });
   await page.emulateMedia({ media: 'print' });
   const visible = await page.evaluate(() => ({
@@ -272,11 +272,78 @@ test('print view: one card per page (PDF) and print screenshot', async () => {
   }));
   assert.deepEqual(visible, { form: false, tabs: false, cards: 4, buttons: false });
   const pdf = await page.pdf({ format: 'A4', printBackground: true });
-  const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) || []).length;
-  assert.equal(pages, 4, 'exactly one page per share');
+  assert.equal(pdfPages(pdf), 4, 'exactly one page per share');
   writeFileSync(join(tmp, 'print.pdf'), pdf);
   const card = await page.$('.share-card:first-child');
   await card.screenshot({ path: join(SHOTS, 'print.png') });
+  await ctx.close();
+});
+
+// The printable area of an A4 page (210 mm - 2 x 12 mm margin), so that text wraps as it does on paper.
+const PAPER = { viewport: { width: 703, height: 1032 }, deviceScaleFactor: 2 };
+const pdfPages = (pdf) => (pdf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) || []).length;
+/** How far the content of each printed card sticks out of its frame, in px (the frame clips, so this must be 0). */
+const cutOff = (page) => page.$$eval('.share-card', (cards) => cards.map((c) => Math.max(0, c.scrollHeight - c.clientHeight, c.scrollWidth - c.clientWidth)));
+
+test('printed sheet: restore instructions name this set and are not shown on screen', async () => {
+  const { ctx, page, problems } = await open(PAPER);
+  await split(page, { text: 'instructions', label: 'Emergency password', n: 5, k: 3 });
+  const guide = page.locator('.share-card[data-index="2"] .sc-guide');
+  assert.equal(await guide.isVisible(), false, 'screen cards stay compact');
+  await page.emulateMedia({ media: 'print' });
+  assert.equal(await guide.isVisible(), true);
+  const text = await guide.innerText();
+  const set = await page.textContent('.share-card[data-index="2"] .sc-top span');
+  assert.match(set, /^Set [0-9A-F]{6}-[0-9A-F]{6}$/);
+  assert.ok(text.includes(`“${set}”`), 'tells which sheets belong together');
+  assert.match(text, /one of 5 shares/);
+  assert.match(text, /Collect 3 of the 5 sheets/);
+  assert.match(text, /whoever holds 3 of them can restore/);
+  assert.doesNotMatch(text, /shkc|ciphertext/, 'no file is needed for a direct share');
+  assert.doesNotMatch(text, /[{}]/, 'every placeholder is filled in');
+  assert.deepEqual(problems, []);
+  await ctx.close();
+});
+
+test('printed sheet of a set with a ciphertext file names exactly the file that is downloaded', async () => {
+  const { ctx, page } = await open(PAPER);
+  await page.check('input[name=src][value=file]', { force: true });
+  await page.setInputFiles('#secretFile', { name: 'tax return.pdf', mimeType: 'application/pdf', buffer: Buffer.from(rnd(6000)) });
+  await page.fill('#label', 'W'.repeat(60));
+  await setRange(page, 'nRange', 3); await setRange(page, 'kRange', 2);
+  await page.click('#btnGenerate');
+  await page.waitForSelector('.share-card');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnCt')]);
+  await page.emulateMedia({ media: 'print' });
+  const text = await page.locator('.share-card .sc-guide').first().innerText();
+  assert.equal(text.split(dl.suggestedFilename()).length - 1, 2, 'find the file, then choose the file');
+  assert.match(text, /together with one file \(step 2\)/);
+  assert.match(text, /without that file the sheets are not enough/);
+  assert.doesNotMatch(text, /tax return|[{}]/, 'the name of the secret file is not printed');
+  assert.deepEqual(await cutOff(page), [0, 0, 0]);
+  assert.equal(pdfPages(await page.pdf({ preferCSSPageSize: true })), 3);
+  await ctx.close();
+});
+
+test('the longest possible share with the longest label still fits on one sheet and scans', async () => {
+  let len = 300;                                                               // largest secret that is still split directly
+  while ((await SHK.split({ data: new Uint8Array(len + 1).fill(65), kind: 'text', k: 2, n: 2 })).mode === 'direct') len++;
+  const { ctx, page } = await open(PAPER);
+  await split(page, { text: 'A'.repeat(len), label: 'W'.repeat(60), n: 16, k: 15 });
+  const texts = await cardTexts(page);
+  assert.ok(texts[0].length > 680, `expected a share close to the 700 character cap, got ${texts[0].length}`);
+  await page.emulateMedia({ media: 'print' });
+  assert.deepEqual(await cutOff(page), Array(16).fill(0), 'nothing is clipped by the card frame');
+  const brokenGroups = await page.$eval('.share-card .sc-text', (p) => {        // a group split over two lines is hard to type
+    const node = p.firstChild;
+    return [...node.data.matchAll(/\S+/g)].filter((m) => {
+      const r = document.createRange(); r.setStart(node, m.index); r.setEnd(node, m.index + m[0].length);
+      return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size > 1;
+    }).map((m) => m[0]);
+  });
+  assert.deepEqual(brokenGroups, [], 'lines break between the groups of five, not inside them');
+  assert.equal(decodePng(await page.locator('.share-card .sc-qr').last().screenshot()), texts[15]);
+  assert.equal(pdfPages(await page.pdf({ preferCSSPageSize: true })), 16);
   await ctx.close();
 });
 
