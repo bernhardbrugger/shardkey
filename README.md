@@ -48,6 +48,19 @@ Every share comes as a QR code plus text, and as a printed sheet (one per page) 
    them, or paste the text. The counter shows "2 of 3 shares collected"; with the third share the secret appears
    (hidden until you click *Reveal*; files are offered as a download).
 
+### Rehearsal: do the sheets still work?
+
+A backup nobody has tried is a guess. Tick *Rehearsal* on the *Restore* tab and scan your sheets: once *k* are in, the page
+says whether they restore the secret (the hash must match), which shares it used and which sheets of the set are still
+unchecked. It does not show the secret, offer it for copying or download, or name a restored file.
+
+Scan more than *k* sheets and each extra one is checked as well. A normal restore ignores extras, so a wrong one would go
+unnoticed there. Sets with a `.shkc` file need that file for the rehearsal too. Switching the rehearsal off removes the
+collected shares, so it cannot turn into a restore by accident.
+
+The browser does put the secret together in memory for the check, and whoever runs a rehearsal holds *k* shares: use a
+device you trust, as for a real restore.
+
 ### The printed sheet
 
 *Print* gives one A4 page per share: label, QR code, the share text in groups of five (for typing if the code no longer
@@ -140,6 +153,7 @@ checksum mismatch, shares from different sets (with both ids), duplicate or conf
   neither loss (too few left) nor collusion (k holders) is likely.
 * **No share authentication.** shardkey detects accidental damage and mix-ups, not a malicious share holder who hands you a
   deliberately forged share with a valid checksum - verification will fail, but it cannot tell you *who* cheated.
+  (Exception: a rehearsal names a forged share if the *k* shares with the lowest numbers are good.)
   (This is plain Shamir, not verifiable secret sharing.)
 * **What a share does reveal.** Its set id, *k*, *n*, its index, and - in direct mode - the *length* of the secret.
   The label on a printed card is plain text.

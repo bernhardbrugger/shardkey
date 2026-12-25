@@ -1,6 +1,5 @@
 // shardkey - computational note. Figures run the shipped core (section CORE below).
 // CORE-BEGIN: verbatim copy of <script id="shk-core"> from index.html (GF(256), shamirSplit, shamirCombine,
-// share format, split, recover). tests/note.test.mjs fails if it drifts from index.html.
 /* ==========================================================================
    shardkey core - Shamir's Secret Sharing over GF(256) + share format.
    Pure functions, no DOM access. The tests load exactly this block.
@@ -342,13 +341,37 @@ async function recover(shares, ctFile) {
   return unpackPlain(plain);
 }
 
+/**
+ * Rehearsal: check that the shares restore the secret, without handing it to the caller.
+ * recover() proves the first k shares (by index) with the hash. Every further share replaces one of those k: if it lies on
+ * the same curve, the result is the same. recover() alone never looks at the extra shares.
+ * Resolves to { used, bad }: the indices that were proven together, and the extra or inconsistent ones that do not fit.
+ */
+async function rehearse(shares, ctFile) {
+  (await recover(shares, ctFile)).data.fill(0);
+  const f = shares[0], sorted = shares.slice().sort((a, b) => a.x - b.x);
+  const used = sorted.slice(0, f.k), pt = (s) => ({ x: s.x, y: s.data });
+  const secret = shamirCombine(used.map(pt)), bad = [];
+  sorted.forEach((s, i) => {
+    let fits = !s.ct || equal(s.ct, f.ct);                    // every sheet carries its own copy of an embedded ciphertext
+    if (i >= f.k) {
+      const again = shamirCombine([...used.slice(1), s].map(pt));
+      fits = equal(again, secret) && fits;
+      again.fill(0);
+    }
+    if (!fits) bad.push(s.x);
+  });
+  secret.fill(0);
+  return { used: used.map((s) => s.x), bad };
+}
+
 root.SHK = {
   ShardkeyError, VERSION, PREFIX, MAX_N, MAX_QR_CHARS, MAX_DATA_BYTES,
   gf: { EXP, LOG, mul: gmul, inv: ginv, div: gdiv },
   shamirSplit, shamirCombine, randomBytes,
   crc32, b32enc, b32dec, utf8enc, utf8dec, hex, concat,
   encodeShare, parseShare, extractShares, addShare, encodeCtFile, parseCtFile,
-  split, recover,
+  split, recover, rehearse,
 };
 })(globalThis);
 // CORE-END

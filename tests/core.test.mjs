@@ -438,6 +438,53 @@ describe('share format: error handling', () => {
   });
 });
 
+describe('rehearsal', () => {
+  const doctor = (s, change) => { const c = { ...s, data: s.data.slice(), ct: s.ct && s.ct.slice() }; change(c); return SHK.parseShare(SHK.encodeShare(c)); };
+
+  test('names the shares it used and never returns the secret', async () => {
+    const p = parse(await split('do not show me', 3, 5));
+    const r = await SHK.rehearse(pick(p, [4, 1, 2]));
+    assert.deepEqual(r, { used: [2, 3, 5], bad: [] });
+    assert.deepEqual((await SHK.rehearse(p)), { used: [1, 2, 3], bad: [] });
+    assert.equal(SHK.utf8dec((await SHK.recover(p)).data), 'do not show me', 'the shares are still intact afterwards');
+  });
+
+  test('finds every wrong extra share, which a restore silently ignores', async () => {
+    for (const [k, n] of [[2, 3], [2, 5], [3, 5], [4, 7], [15, 16]]) {
+      const p = parse(await split('spare', k, n));
+      for (let i = k; i < n; i++) {
+        for (const at of [0, p[i].data.length - 1]) {
+          const list = p.slice(); list[i] = doctor(p[i], (c) => { c.data[at] ^= 1; });
+          assert.equal(SHK.utf8dec((await SHK.recover(list)).data), 'spare');
+          assert.deepEqual((await SHK.rehearse(list.reverse())).bad, [i + 1], `k=${k} n=${n} share ${i + 1}`);
+        }
+      }
+    }
+  });
+
+  test('fails like a restore: too few, wrong share among the first k, missing or foreign ciphertext file', async () => {
+    const p = parse(await split('x', 3, 5));
+    await rejectsCode(assert, () => SHK.rehearse(p.slice(0, 2)), 'TOO_FEW');
+    await rejectsCode(assert, () => SHK.rehearse([doctor(p[0], (c) => { c.data[0] ^= 1; }), p[1], p[2], p[3]]), 'VERIFY_FAILED');
+    const big = async () => SHK.split({ data: rnd(4000), kind: 'file', name: 'doc.pdf', k: 2, n: 3 });
+    const r = await big(), q = parse(r);
+    await rejectsCode(assert, () => SHK.rehearse(q), 'NEED_CIPHERTEXT');
+    await rejectsCode(assert, async () => SHK.rehearse(q, (await big()).ciphertextFile), 'CT_MISMATCH');
+    assert.deepEqual(await SHK.rehearse(q, r.ciphertextFile), { used: [1, 2], bad: [] });
+    q[2] = doctor(q[2], (c) => { c.data[39] ^= 1; });
+    assert.deepEqual(await SHK.rehearse(q, r.ciphertextFile), { used: [1, 2], bad: [3] });
+  });
+
+  test('checks the copy of an embedded ciphertext on every sheet', async () => {
+    const p = parse(await split('embedded', 2, 4, { mode: 'aes' }));
+    assert.deepEqual((await SHK.rehearse(p)).bad, []);
+    for (const i of [1, 3]) {
+      const list = p.slice(); list[i] = doctor(p[i], (c) => { c.ct[14] ^= 1; });
+      assert.deepEqual((await SHK.rehearse(list)).bad, [i + 1]);
+    }
+  });
+});
+
 describe('ciphertext file handling (AES mode)', () => {
   const makeBig = async () => {
     const data = rnd(4000);

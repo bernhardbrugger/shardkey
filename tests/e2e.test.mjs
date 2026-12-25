@@ -158,6 +158,79 @@ test('restore messages: duplicate, wrong set, typo, garbage, remove share, k-1 s
   await ctx.close();
 });
 
+test('rehearsal: says that the shares work and never shows the secret', async () => {
+  const { ctx, page, problems } = await open();
+  const secret = 'never on screen 4711';
+  const a = await SHK.split({ data: SHK.utf8enc(secret), kind: 'text', k: 3, n: 5 });
+  const b = await SHK.split({ data: SHK.utf8enc('other'), kind: 'text', k: 3, n: 5 });
+  const report = () => page.innerText('#rehResult');
+  const nothingShown = async () => {
+    assert.equal(await page.locator('#result').isVisible(), false);
+    assert.ok(!(await page.evaluate(() => document.documentElement.outerHTML)).includes(secret));
+    assert.equal(await page.textContent('#secretOut'), '', 'not even the masked placeholder');
+  };
+  await toRestore(page);
+  await page.check('#rehearse');
+  await addText(page, a.shares[4].text); await addText(page, a.shares[1].text);
+  await addText(page, b.shares[2].text);                                        // sheet of another set
+  assert.match(await page.textContent('#msgs li:last-child span'), /different set/);
+  const typo = a.shares[2].text;                                                // damaged sheet
+  await addText(page, typo.slice(0, 30) + (typo[30] === 'A' ? 'B' : 'A') + typo.slice(31));
+  assert.match(await page.textContent('#msgs li:last-child span'), /Checksum mismatch/);
+  assert.equal(await page.locator('#rehResult').isVisible(), false, 'two good shares are not a passed rehearsal');
+
+  await addText(page, a.shares[2].text);
+  await page.waitForSelector('#rehResult:not([hidden])');
+  assert.match(await report(), /Rehearsal passed/);
+  assert.match(await report(), new RegExp(`Set ${a.setId.slice(0, 6)}-${a.setId.slice(6)}: Share 2, Share 3, Share 5 together`, 'i'));
+  assert.match(await report(), /Not checked yet: Share 1, Share 4\./);
+  assert.match(await progress(page), /3 of 3 shares collected · Enough shares – rehearsal done/);
+  await nothingShown();
+
+  await addText(page, a.shares[0].text);
+  await page.waitForSelector('#rehText:has-text("any 3 of them")');
+  const s = SHK.parseShare(a.shares[3].text); s.data[0] ^= 1;                    // valid checksum, wrong content
+  await addText(page, SHK.encodeShare(s));
+  await page.waitForSelector('#rehResult.bad');
+  assert.match(await report(), /Rehearsal failed for: Share 4/);
+  assert.match(await report(), /All 5 shares of the set were checked/);
+  await nothingShown();
+  await page.click('#shareList li:nth-child(4) button');                        // without the bad sheet it passes again
+  await page.waitForSelector('#rehResult:not(.bad)');
+  assert.match(await report(), /Rehearsal passed/);
+
+  await page.uncheck('#rehearse');                                              // leaving must not reveal: the shares are gone
+  assert.match(await progress(page), /No share collected yet/);
+  assert.equal(await page.locator('#rehResult').isVisible(), false);
+  await nothingShown();
+
+  await addText(page, a.shares.map((x) => x.text).join('\n'));                  // a normal restore, then switched to rehearsal
+  await page.waitForSelector('#result:not([hidden])');
+  await page.click('#btnReveal');
+  assert.equal(await page.textContent('#secretOut'), secret);
+  await page.check('#rehearse');
+  await page.waitForSelector('#rehResult:not([hidden])');
+  assert.equal(await page.locator('#result').isVisible(), false);
+  assert.deepEqual(problems, []);
+  await ctx.close();
+});
+
+test('rehearsal of a set with a ciphertext file asks for the file and does not name the secret file', async () => {
+  const { ctx, page } = await open();
+  const r = await SHK.split({ data: rnd(6000), kind: 'file', name: 'testament.pdf', k: 2, n: 2 });
+  await toRestore(page);
+  await page.check('#rehearse');
+  await addText(page, r.shares.map((s) => s.text).join('\n'));
+  assert.equal(await page.locator('#ctNeed').isVisible(), true);
+  assert.equal(await page.locator('#rehResult').isVisible(), false, 'the sheets alone are not enough');
+  await page.setInputFiles('#ctFile', { name: 'set.shkc', mimeType: 'application/octet-stream', buffer: Buffer.from(r.ciphertextFile) });
+  await page.waitForSelector('#rehResult:not([hidden])');
+  assert.match(await page.innerText('#rehResult'), /Rehearsal passed[\s\S]*All 2 shares of the set were checked/);
+  assert.equal(await page.locator('#resFile').isVisible(), false);
+  assert.ok(!(await page.evaluate(() => document.documentElement.outerHTML)).includes('testament'));
+  await ctx.close();
+});
+
 test('large file: AES-256-GCM, key shares + separate ciphertext file, binary-exact restore', async () => {
   const { ctx, page } = await open();
   const data = rnd(6000);
@@ -256,6 +329,13 @@ test('camera scanning: a fake webcam shows the QR codes one after another', asyn
     await page.click('#btnReveal');
     assert.equal(await page.textContent('#secretOut'), 'seen by the camera');
     assert.match(await progress(page), /3 of 3 shares collected/);
+
+    await page.click('#btnResetRec');                                           // rehearsal: goes on scanning for the fourth sheet
+    await page.check('#rehearse');
+    await page.click('#btnCam');
+    await page.waitForSelector('#rehResult:not([hidden])', { timeout: 45000 });
+    assert.match(await page.innerText('#rehResult'), /Rehearsal passed[\s\S]*Not checked yet: Share 4\./);
+    assert.equal(await page.locator('#camBox').isVisible(), true);
     await ctx.close();
   } finally { await camBrowser.close(); }
 });

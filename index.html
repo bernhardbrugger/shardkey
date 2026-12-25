@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-spFnL42i4Xv7ENmktrYuu+fRHzXFtXlHixv3c3yOc1o=' 'sha256-jz39vPuVB32FT9GuXaK+CoQk8yah1mN1PKcB+EjAyPs=' 'sha256-OG1DiT2qrOnVUMFT0Z7Vz5BTeSC6EnNG0GqUMoiJqgc=' 'sha256-53ClOsHdfxhWPFYzXoT2RoYM2YM80byCA8Y+rwF+55M='; style-src 'sha256-nqbZTwxOqDXAICcngxZORgYu3BH36h+hT3kjUMq6tfs='; img-src 'self' data: blob:; media-src blob:; connect-src 'none'; font-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-spFnL42i4Xv7ENmktrYuu+fRHzXFtXlHixv3c3yOc1o=' 'sha256-jz39vPuVB32FT9GuXaK+CoQk8yah1mN1PKcB+EjAyPs=' 'sha256-7JdathmQ/dic9oaQwiQrbuNFZmftBlJnbnFy3hhQXiw=' 'sha256-lACA7DRBAa0GnVh6sWaZ1ztHVZzfWxDwGwo7SDnVuSs='; style-src 'sha256-dPLkSylLGH6xm+HfBbUpSMJANdAEyj85+kXWCQfK830='; img-src 'self' data: blob:; media-src blob:; connect-src 'none'; font-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -98,6 +98,7 @@ input[type="range"] { width: 100%; accent-color: var(--acid); height: 28px; marg
 details > summary { cursor: pointer; font: 600 .82rem/1.2 var(--mono); color: var(--mut); padding: 4px 0; }
 details > summary:hover { color: var(--ink); }
 .check { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; text-transform: none !important; letter-spacing: 0 !important; font: .92rem/1.4 var(--sans) !important; color: var(--ink) !important; }
+.field > label.check { display: flex; }
 .check input { margin-top: 4px; accent-color: var(--acid); width: 18px; height: 18px; flex: none; }
 
 /* ---------- buttons ---------- */
@@ -167,6 +168,8 @@ details > summary:hover { color: var(--ink); }
 .share-list button { border: 0; width: 24px; height: 24px; border-radius: 50%; background: var(--bg); color: var(--mut); cursor: pointer; }
 .share-list button:hover { color: var(--bad); }
 .result { border-color: #2d5a1e; background: linear-gradient(180deg, rgba(201,245,58,.07), transparent 60%), var(--panel); }
+.result.bad { border-color: #6b2b2b; background: #231416; } .result.bad .ok { color: var(--bad); }
+#rehText p { margin: 6px 0 0; }
 .result .ok { color: var(--ok); font: 600 .95rem/1.3 var(--mono); margin: 0 0 4px; }
 .secret-out { display: block; margin: 12px 0; padding: 14px; background: var(--bg); border: 1px dashed var(--line2); border-radius: 8px; font: .98rem/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; max-height: 50vh; overflow: auto; }
 .secret-out.masked { letter-spacing: .25em; color: var(--mut); user-select: none; }
@@ -349,6 +352,10 @@ footer p { margin: 0 0 6px; }
     </div>
 
     <div class="box no-print">
+      <div class="field">
+        <label class="check"><input type="checkbox" id="rehearse"><span data-i18n="rehearse">Rehearsal: only check that the shares work, never show the secret</span></label>
+        <p class="hint" data-i18n="rehearseHint"></p>
+      </div>
       <div class="src-row">
         <button class="btn" id="btnCam" type="button" data-i18n="btnCam">Scan with camera</button>
         <label class="btn" for="imgFiles" id="imgBtn"><span data-i18n="btnImg">Upload image</span>
@@ -378,6 +385,11 @@ footer p { margin: 0 0 6px; }
       <label class="btn" for="ctFile"><span data-i18n="ctPick">Choose ciphertext file</span>
         <input type="file" id="ctFile" hidden>
       </label>
+    </div>
+
+    <div class="box result" id="rehResult" hidden>
+      <p class="ok" id="rehTitle"></p>
+      <div id="rehText"></div>
     </div>
 
     <div class="box result" id="result" hidden>
@@ -13181,13 +13193,37 @@ async function recover(shares, ctFile) {
   return unpackPlain(plain);
 }
 
+/**
+ * Rehearsal: check that the shares restore the secret, without handing it to the caller.
+ * recover() proves the first k shares (by index) with the hash. Every further share replaces one of those k: if it lies on
+ * the same curve, the result is the same. recover() alone never looks at the extra shares.
+ * Resolves to { used, bad }: the indices that were proven together, and the extra or inconsistent ones that do not fit.
+ */
+async function rehearse(shares, ctFile) {
+  (await recover(shares, ctFile)).data.fill(0);
+  const f = shares[0], sorted = shares.slice().sort((a, b) => a.x - b.x);
+  const used = sorted.slice(0, f.k), pt = (s) => ({ x: s.x, y: s.data });
+  const secret = shamirCombine(used.map(pt)), bad = [];
+  sorted.forEach((s, i) => {
+    let fits = !s.ct || equal(s.ct, f.ct);                    // every sheet carries its own copy of an embedded ciphertext
+    if (i >= f.k) {
+      const again = shamirCombine([...used.slice(1), s].map(pt));
+      fits = equal(again, secret) && fits;
+      again.fill(0);
+    }
+    if (!fits) bad.push(s.x);
+  });
+  secret.fill(0);
+  return { used: used.map((s) => s.x), bad };
+}
+
 root.SHK = {
   ShardkeyError, VERSION, PREFIX, MAX_N, MAX_QR_CHARS, MAX_DATA_BYTES,
   gf: { EXP, LOG, mul: gmul, inv: ginv, div: gdiv },
   shamirSplit, shamirCombine, randomBytes,
   crc32, b32enc, b32dec, utf8enc, utf8dec, hex, concat,
   encodeShare, parseShare, extractShares, addShare, encodeCtFile, parseCtFile,
-  split, recover,
+  split, recover, rehearse,
 };
 })(globalThis);
 </script>
@@ -13282,6 +13318,16 @@ const T = {
   ctLoaded: 'Ciphertext loaded: {name}', ctPick: 'Choose ciphertext file',
   resOk: 'Restored and verified', resOkHint: 'The hash of the original matches.',
   reveal: 'Reveal', hide: 'Hide', copySecret: 'Copy', fileDl: 'Download file', resFileInfo: '{name} · {size}',
+  rehearse: 'Rehearsal: only check that the shares work, never show the secret',
+  rehearseHint: 'Collect your sheets once a year and scan them here. Switching this off removes the collected shares.',
+  progRehearsed: 'Enough shares – rehearsal done.',
+  rehOk: 'Rehearsal passed', rehBad: 'Rehearsal failed for: {bad}',
+  rehUsed: 'Set {id}: {list} together restore the secret, and its hash matches. The secret was not shown.',
+  rehAny: 'All {have} collected shares fit together: any {k} of them restore the secret.',
+  rehBadHint: 'What is on this sheet does not match the rest of the set. Do not rely on it; if the others are too few to spare one, create a new set.',
+  rehRest: 'Not checked yet: {list}. Scan the rest too to check every sheet.',
+  rehAll: 'All {n} shares of the set were checked.',
+  rehEnd: 'This page still holds the collected shares. Press “Start over” when you are done.',
   resetRec: 'Start over', shareChip: 'Share {x}', remove: 'Remove',
   explTitle: 'How does it work? (Shamir’s Secret Sharing)',
   expl1: 'Two points define exactly one line, three points exactly one parabola, <b>k</b> points exactly one polynomial of degree <b>k − 1</b>. shardkey picks a random polynomial whose value at <b>x = 0</b> is your secret. The shares are points on that curve.',
@@ -13524,7 +13570,7 @@ function clearAll() {
 }
 
 /* ---------------------------------------------------------------- recover */
-const R = { shares: [], ct: null, result: null, text: '', revealed: false, seq: 0, msgs: [] };
+const R = { shares: [], ct: null, result: null, check: null, text: '', revealed: false, seq: 0, msgs: [] };
 
 function pushMsg(type, text) {
   R.msgs.push({ type, text, id: Math.random() });
@@ -13567,6 +13613,7 @@ function renderRecover() {
   if (f) {
     txt = t('progHave', { have: sh.length, k: f.k });
     if (R.result) txt += ' · ' + t('progDone');
+    else if (R.check) txt += ' · ' + t('progRehearsed');
     else if (sh.length < f.k) txt += ' · ' + t('progMore', { more: f.k - sh.length });
     txt += '\n' + t('progSet', { id: setLabel(f.setIdHex), n: f.n });
   }
@@ -13586,7 +13633,24 @@ function renderRecover() {
   renderResult();
 }
 
+const chips = (xs) => xs.map((x) => t('shareChip', { x })).join(', ');
+function renderCheck() {
+  const c = R.check, box = $('#rehResult'), body = $('#rehText');
+  box.hidden = !c; body.textContent = '';
+  if (!c) return;
+  const f = R.shares[0], have = R.shares.length, rest = [];
+  for (let x = 1; x <= f.n; x++) if (!R.shares.some((s) => s.x === x)) rest.push(x);
+  box.classList.toggle('bad', c.bad.length > 0);
+  $('#rehTitle').textContent = c.bad.length ? t('rehBad', { bad: chips(c.bad) }) : t('rehOk');
+  const lines = [t('rehUsed', { id: setLabel(f.setIdHex), list: chips(c.used) })];
+  if (c.bad.length) lines.push(t('rehBadHint'));
+  else if (have > f.k) lines.push(t('rehAny', { have, k: f.k }));
+  lines.push(rest.length ? t('rehRest', { list: chips(rest) }) : t('rehAll', { n: f.n }), t('rehEnd'));
+  for (const l of lines) body.append(el('p', null, l));
+}
+
 function renderResult() {
+  renderCheck();
   const r = R.result;
   $('#result').hidden = !r;
   if (!r) return;
@@ -13602,9 +13666,18 @@ function renderResult() {
 
 async function tryRecover() {
   const my = ++R.seq, sh = R.shares, f = sh[0];
-  const clear = () => { R.result = null; R.text = ''; R.revealed = false; renderRecover(); };
+  const clear = () => { R.result = null; R.check = null; R.text = ''; R.revealed = false; renderRecover(); };
   if (!f || sh.length < f.k || (f.aes && !f.embedded && !R.ct)) return clear();
   try {
+    if ($('#rehearse').checked) {                             // the secret never gets into R, so nothing here can show it
+      const check = await SHK.rehearse(sh.slice(), R.ct && R.ct.bytes);
+      if (my !== R.seq) return;
+      clear(); R.check = check;
+      if (sh.length === f.n) stopCam();                       // otherwise keep scanning: the remaining sheets can be checked too
+      renderRecover();
+      if (!cam.stream) $('#rehResult').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
     const r = await SHK.recover(sh, R.ct && R.ct.bytes);
     if (my !== R.seq) return;
     R.result = r; R.revealed = false;
@@ -13620,7 +13693,7 @@ async function tryRecover() {
 
 function resetRecover() {
   stopCam();
-  R.seq++; R.shares = []; R.ct = null; R.result = null; R.text = ''; R.revealed = false; R.msgs = [];
+  R.seq++; R.shares = []; R.ct = null; R.result = null; R.check = null; R.text = ''; R.revealed = false; R.msgs = [];
   $('#pasteBox').value = ''; $('#ctFile').value = ''; $('#imgFiles').value = '';
   renderMsgs(); renderRecover();
 }
@@ -13865,6 +13938,11 @@ function init() {
   $('#btnCopySecret').addEventListener('click', () => copyText(R.text));
   $('#btnFileDl').addEventListener('click', () => {
     const r = R.result; download(new Blob([r.data], { type: 'application/octet-stream' }), r.name || 'shardkey-secret.bin');
+  });
+  $('#rehearse').checked = false;                          // some browsers restore checkboxes on reload
+  $('#rehearse').addEventListener('change', (e) => {
+    if (!e.target.checked) return resetRecover();           // leaving a rehearsal must not turn into a restore
+    R.result = null; R.text = ''; R.revealed = false; renderRecover(); tryRecover();
   });
   $('#btnResetRec').addEventListener('click', resetRecover);
   window.addEventListener('pagehide', stopCam);
